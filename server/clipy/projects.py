@@ -734,17 +734,22 @@ def _make_clip(p: Project, clip: dict, words: list[Word], opts: dict, base: floa
     fast = bool(clip.pop("fast_edit", False))
     clip["status"] = "downloading"
     src = d / f"src_{n}.mp4"
-    window = _edit_window(p, n, clip["start"], clip["end"]) if fast and not p.upload_id else None
-    if not src.exists() and window:
-        # The editor already fetched this stretch at full quality: cut it locally.
-        path, w0 = window
-        src = media.cut_section(path, clip["start"] - w0, clip["end"] - w0, src, _span(p, base, base + share * 0.25))
-    if not src.exists():
+    clean = d / f"src_{n}_active.mp4"
+    if not (src.is_file() and media.has_video(src)):
         fetched = _span(p, base, base + share * 0.25)
-        if p.upload_id:
+        window = _edit_window(p, n, clip["start"], clip["end"]) if fast and not p.upload_id else None
+        if window and media.has_video(window[0]):
+            # The editor already fetched this stretch at full quality: cut it locally.
+            path, w0 = window
+            src = media.cut_section(path, clip["start"] - w0, clip["end"] - w0, src, fetched)
+        elif p.upload_id:
             src = media.cut_section(p.local_video, clip["start"], clip["end"], src, fetched)
         else:
             src = media.download_section(p.url, clip["start"], clip["end"], src, fetched)
+        if not media.has_video(src):
+            raise ValueError(f"Potongan klip {n} ({src.name}) tidak memiliki track video.")
+        # A crop from the previous source cannot be reused.
+        clean.unlink(missing_ok=True)
 
     background = opts.get("background", "black")
     background_inset = opts.get("background_inset", False)
@@ -752,9 +757,10 @@ def _make_clip(p: Project, clip: dict, words: list[Word], opts: dict, base: floa
     inset = media.crop_insets(src, clip_ratio)
     has_inset = any(inset) if isinstance(inset, tuple) else bool(inset)
     if has_inset:
-        clean = d / f"src_{n}_active.mp4"
-        if not clean.exists():
+        if not (clean.is_file() and media.has_video(clean)):
             media.remove_letterbox(src, clean, inset, _span(p, base + share * .25, base + share * .32))
+            if not media.has_video(clean):
+                raise ValueError(f"Hasil crop klip {n} ({clean.name}) tidak memiliki track video.")
         src = clean
 
     local = _local_words(words, clip["start"], clip["end"])

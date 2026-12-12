@@ -289,7 +289,10 @@ def plan(words, duration, config, *, speed=1.0):
 def _source_ratio(path):
     """Read display aspect ratio, taking pixel aspect and rotation into account."""
     result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,sample_aspect_ratio:stream_tags=rotate:stream_side_data=rotation", "-of", "json", str(path)], capture_output=True, text=True, check=True)
-    stream = json.loads(result.stdout)["streams"][0]
+    streams = json.loads(result.stdout).get("streams", [])
+    if not streams:
+        raise ValueError(f"File {Path(path).name} tidak memiliki track video.")
+    stream = streams[0]
     width, height = float(stream["width"]), float(stream["height"])
     sar = stream.get("sample_aspect_ratio", "1:1").split(":")
     if len(sar) == 2 and sar[0].isdigit() and sar[1].isdigit() and int(sar[1]):
